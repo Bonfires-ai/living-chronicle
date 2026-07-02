@@ -41,11 +41,20 @@ class ForgeAwareFakeComprehension:
     construction's first lemma) comprehends as a matched MOVE frame with
     role location="on" — this is what lets a forged word (e.g. "press on")
     be comprehended and drive the escape turn.
+
+    Profile-aware (mirrors HttpComprehensionClient/the real kernel): the
+    route sets ``default_profile`` after building this fake (start_opening),
+    same as it would for a real HttpComprehensionClient. Learned lemmas are
+    stored keyed by the profile they were authored under and only match a
+    comprehend() whose effective profile (explicit ``profile`` arg, else
+    ``default_profile``) equals that authoring profile — this is what proves
+    C1's profile-keying fix rather than papering over it with a global set.
     """
 
     def __init__(self) -> None:
         self.authored: list[tuple[list[dict], str | None]] = []
-        self._learned_lemmas: set[str] = set()
+        self.default_profile: str | None = None
+        self._learned_lemmas: dict[str | None, set[str]] = {}
 
     async def comprehend(
         self,
@@ -53,6 +62,7 @@ class ForgeAwareFakeComprehension:
         actor_id: str,
         entity_hints: list[str] | None = None,
         allowed_construct_ids: list[str] | None = None,
+        profile: str | None = None,
     ) -> ComprehendedFrame:
         text = utterance.strip()
         if text == "look":
@@ -66,7 +76,8 @@ class ForgeAwareFakeComprehension:
                 matched=True,
                 raw_text=utterance,
             )
-        for lemma in self._learned_lemmas:
+        effective_profile = profile if profile is not None else self.default_profile
+        for lemma in self._learned_lemmas.get(effective_profile, set()):
             if text == f"{lemma} on":
                 return ComprehendedFrame(
                     predicate="move",
@@ -85,7 +96,9 @@ class ForgeAwareFakeComprehension:
         for construction in constructions:
             lemmas = construction.get("lemmas") or []
             if lemmas:
-                self._learned_lemmas.add(str(lemmas[0]).lower())
+                self._learned_lemmas.setdefault(profile, set()).add(
+                    str(lemmas[0]).lower()
+                )
         return True
 
 

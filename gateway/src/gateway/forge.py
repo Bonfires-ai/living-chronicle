@@ -32,7 +32,10 @@ class ForgeResult(TypedDict):
 
 
 def compile_move_construction(player_id: str, form_phrase: str) -> dict:
-    first = form_phrase.strip().split()[0].lower()
+    stripped = form_phrase.strip()
+    if not stripped:
+        raise ForgeError("The word slips. Say it again — short and plain.")
+    first = stripped.split()[0].lower()
     return {
         "construct_id": f"player.{player_id[:12]}.move.v1",
         "name": first.upper(),

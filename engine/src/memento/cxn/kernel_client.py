@@ -60,6 +60,7 @@ class ComprehensionClient(Protocol):
         actor_id: str,
         entity_hints: list[str] | None = None,
         allowed_construct_ids: list[str] | None = None,
+        profile: str | None = None,
     ) -> ComprehendedFrame: ...
 
 
@@ -79,6 +80,15 @@ class HttpComprehensionClient:
         bonfire_id: Fixed bonfire identifier ("mm-world-v1" for Day-1).
         client:     Injected httpx.AsyncClient (for tests via MockTransport).
                     If None, a fresh client is created per request.
+        default_profile: Profile used for comprehend() calls that don't pass
+                    an explicit ``profile`` argument. The kernel keys grammar
+                    strictly by (bonfire_id, profile); the forge authors
+                    constructions under ``profile=player_id`` (see
+                    author_grammar below), so comprehend must be keyed the
+                    same way for forged words to bind. Public attribute so
+                    callers (e.g. gateway routes/opening.py) can set it after
+                    construction without threading a profile kwarg through
+                    ``build_comprehension()``.
     """
 
     def __init__(
@@ -87,6 +97,7 @@ class HttpComprehensionClient:
         token: str | None = None,
         bonfire_id: str = "mm-world-v1",
         client: httpx.AsyncClient | None = None,
+        default_profile: str | None = None,
     ) -> None:
         self._base_url: str = (
             base_url or os.environ.get("KERNEL_BASE_URL", "")
@@ -104,6 +115,7 @@ class HttpComprehensionClient:
 
         self._bonfire_id = bonfire_id
         self._client: httpx.AsyncClient | None = client
+        self.default_profile: str | None = default_profile
 
     async def comprehend(
         self,
@@ -111,6 +123,7 @@ class HttpComprehensionClient:
         actor_id: str,
         entity_hints: list[str] | None = None,
         allowed_construct_ids: list[str] | None = None,
+        profile: str | None = None,
     ) -> ComprehendedFrame:
         """POST to kernel/comprehend and map the SemanticFrameDTO response.
 
@@ -121,12 +134,15 @@ class HttpComprehensionClient:
             ComprehendError: on any non-200 response (400, 401, 403, 422, 503, …).
         """
         url = f"{self._base_url}/v1/bonfires/{self._bonfire_id}/kernel/comprehend"
+        effective_profile = profile if profile is not None else self.default_profile
         body: dict[str, Any] = {
             "actor_id": actor_id,
             "utterance": utterance,
             "entity_hints": entity_hints or [],
             "allowed_construct_ids": allowed_construct_ids or [],
         }
+        if effective_profile is not None:
+            body["profile"] = effective_profile
         # Auth scheme: X-Internal-Token + X-Permission: read
         # (InternalAuthMiddleware in graph-memory is authoritative — see module docstring)
         headers = {
@@ -243,6 +259,7 @@ class FakeComprehensionClient:
         actor_id: str,
         entity_hints: list[str] | None = None,
         allowed_construct_ids: list[str] | None = None,
+        profile: str | None = None,
     ) -> ComprehendedFrame:
         if utterance in self._canned:
             return self._canned[utterance]

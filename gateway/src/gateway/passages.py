@@ -35,7 +35,9 @@ class Passage:
             "margin": self.margin,
             "activation_id": self.activation_id,
             "tx_id": self.tx_id,
-            "figure": self.figure,
+            # Shallow copy — callers of to_dict() must not be able to mutate
+            # the stored Passage's figure dict through the returned dict.
+            "figure": dict(self.figure) if self.figure is not None else None,
         }
 
 
@@ -74,6 +76,10 @@ class PassageComposer:
         return passage
 
     def log(self, player_id: str) -> list[Passage]:
+        # NOTE: returns the same Passage instances held in the internal log
+        # (only the containing list is copied) — callers must treat the
+        # returned Passage objects as read-only. Mutate via to_dict()'s
+        # output (which is itself defensively copied), never in place.
         return list(self._logs.get(player_id, []))
 
     def drop(self, player_id: str) -> None:

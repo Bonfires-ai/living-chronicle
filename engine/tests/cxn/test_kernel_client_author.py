@@ -53,6 +53,59 @@ async def test_author_grammar_includes_profile_when_given():
 
 
 @pytest.mark.asyncio
+async def test_comprehend_includes_default_profile_in_body():
+    """C1: comprehend() must send the profile the forge authored under —
+    the kernel keys grammar strictly by (bonfire_id, profile), so without
+    this a forged word can never bind. Pin the request BODY, not just
+    behavior."""
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        import json
+
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"bonfire_id": "bf-1", "frame": None})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    c = HttpComprehensionClient(
+        base_url="http://k",
+        token="tok",
+        bonfire_id="bf-1",
+        client=client,
+        default_profile="p1",
+    )
+    await c.comprehend("press on", "actor-1")
+    assert seen["body"]["profile"] == "p1"
+    assert seen["body"]["actor_id"] == "actor-1"
+    assert seen["body"]["utterance"] == "press on"
+
+    # explicit profile arg overrides default_profile
+    seen.clear()
+    await c.comprehend("press on", "actor-1", profile="p2")
+    assert seen["body"]["profile"] == "p2"
+
+
+@pytest.mark.asyncio
+async def test_comprehend_omits_profile_when_none_set():
+    """Baseline behavior preserved: no default_profile, no explicit profile
+    → the key is ABSENT from the body entirely (not null)."""
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        import json
+
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"bonfire_id": "bf-1", "frame": None})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    c = HttpComprehensionClient(
+        base_url="http://k", token="tok", bonfire_id="bf-1", client=client
+    )
+    await c.comprehend("look", "actor-1")
+    assert "profile" not in seen["body"]
+
+
+@pytest.mark.asyncio
 async def test_author_grammar_raises_on_non_200():
     from memento.cxn.types import ComprehendError
 

@@ -82,6 +82,26 @@ def test_six_beat_arc(client):
     assert replay == all_from_responses
 
 
+def test_start_sets_default_profile_on_comprehension(client):
+    """C1: start_opening must key the comprehension client's default profile
+    to the player uuid, so a later comprehend() (with no explicit profile)
+    is keyed the same way the forge authored under (profile=player_id) —
+    otherwise forged words can never bind (see kernel_client.py C1 fix)."""
+    start = client.post(
+        "/api/opening/start",
+        json={
+            "player_name": "tester",
+            "wallet_address": "0x" + "0" * 40,
+        },
+    ).json()
+    pid = start["player_id"]
+
+    from gateway.routes import opening as opening_mod
+
+    comprehension = opening_mod.opening_comprehension[pid]
+    assert comprehension.default_profile == pid
+
+
 def test_forge_fallback_arc(client, monkeypatch):
     """When authoring fails twice, the adventurer gives 'go' instead."""
     start = client.post(

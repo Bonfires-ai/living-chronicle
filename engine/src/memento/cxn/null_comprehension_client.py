@@ -24,6 +24,7 @@ class NullComprehensionClient:
         actor_id: str,  # noqa: ARG002
         entity_hints: list[str] | None = None,  # noqa: ARG002
         allowed_construct_ids: list[str] | None = None,  # noqa: ARG002
+        profile: str | None = None,  # noqa: ARG002
     ) -> ComprehendedFrame:
         return ComprehendedFrame(
             predicate="",

@@ -123,6 +123,10 @@ class OpeningScript:
                 "prose",
                 f"{word.upper()} is yours now — first of your words.",
                 "director",
+                # COUPLED CONTRACT: client/src/chronicle/store.ts matches this
+                # margin with `startsWith("◈ word forged")` to clear
+                # forgePending client-side. Keep the "◈ word forged" prefix
+                # stable if either side changes.
                 margin=f"◈ word forged · taught by: {taught_by}",
             )
         ]

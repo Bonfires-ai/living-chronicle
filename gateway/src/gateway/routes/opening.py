@@ -69,6 +69,28 @@ opening_repos: dict[str, object] = {}  # player_uuid → EventSourcedStateReposi
 opening_scripts: dict[str, OpeningScript] = {}  # player_uuid → OpeningScript
 opening_comprehension: dict[str, object] = {}  # player_uuid → ComprehensionClient
 
+# Bound the in-memory session registries so a long-running gateway with many
+# abandoned (never-won) opening sessions doesn't leak memory unboundedly.
+MAX_OPENING_SESSIONS = 500
+
+
+def _evict_oldest_if_full() -> None:
+    """When at capacity, evict the single oldest session from ALL FIVE
+    structures (dicts are insertion-ordered, so the oldest key is the first
+    one iterated). Called at the top of start_opening, before a new session
+    is registered."""
+    if len(opening_registry) < MAX_OPENING_SESSIONS:
+        return
+    oldest = next(iter(opening_registry), None)
+    if oldest is None:
+        return
+    opening_registry.pop(oldest, None)
+    opening_repos.pop(oldest, None)
+    opening_scripts.pop(oldest, None)
+    opening_comprehension.pop(oldest, None)
+    composer.drop(oldest)
+
+
 # ---------------------------------------------------------------------------
 # Pydantic models
 # ---------------------------------------------------------------------------
@@ -271,6 +293,8 @@ async def start_opening(
     Note: full player onboarding (user/archetype edges, wallet linkage) via the
     create_player hook is a deferred follow-up.  The opening arc is self-contained.
     """
+    _evict_oldest_if_full()
+
     # -- 1. Generate player uuid (single identity — no separate KG create_player call) --
     player_uuid = _uuid_mod.uuid4().hex
 
@@ -284,6 +308,14 @@ async def start_opening(
     mirror = build_mirror()
     memory = build_memory()
     comprehension = build_comprehension()
+    # The kernel keys grammar strictly by (bonfire_id, profile) and the forge
+    # authors constructions under profile=player_uuid (gateway/forge.py); set
+    # the client's default profile so every comprehend() for this player is
+    # keyed the same way the forge authored under — otherwise forged words
+    # can never bind. hasattr guard keeps this a no-op for fakes/clients that
+    # don't expose the attribute (e.g. NullComprehensionClient).
+    if hasattr(comprehension, "default_profile"):
+        comprehension.default_profile = player_uuid
 
     repo = EventSourcedStateRepository(tx_log, activation_log, projection, mirror)  # type: ignore[arg-type]
 
@@ -472,8 +504,11 @@ async def act_opening(req: ActRequest, request: Request) -> dict:
     if outcome.get("won"):
         opening_registry.pop(req.player_id, None)
         opening_repos.pop(req.player_id, None)
-        # NOTE: composer log + script intentionally survive the win so
-        # GET /opening/chronicle can replay the sealed chapter.
+        opening_scripts.pop(req.player_id, None)
+        opening_comprehension.pop(req.player_id, None)
+        # NOTE: composer log intentionally survives the win — GET
+        # /opening/chronicle replay only ever reads composer.log(), never
+        # opening_scripts/opening_comprehension.
 
     result = dict(outcome)
     result["passages"] = [p.to_dict() for p in passages]
