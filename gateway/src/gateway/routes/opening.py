@@ -50,7 +50,10 @@ import uuid as _uuid_mod
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from gateway.forge import ForgeError, forge_word
 from gateway.log import get_logger
+from gateway.opening_script import OpeningScript
+from gateway.passages import composer
 from gateway.world_identity import resolve_bonfire_id
 
 logger = get_logger(__name__)
@@ -63,6 +66,8 @@ router = APIRouter()
 
 opening_registry: dict[str, object] = {}  # player_uuid → TurnRouter
 opening_repos: dict[str, object] = {}  # player_uuid → EventSourcedStateRepository
+opening_scripts: dict[str, OpeningScript] = {}  # player_uuid → OpeningScript
+opening_comprehension: dict[str, object] = {}  # player_uuid → ComprehensionClient
 
 # ---------------------------------------------------------------------------
 # Pydantic models
@@ -86,6 +91,7 @@ class StartOpeningResponse(BaseModel):
     location_name: str
     description: str
     exits: list[dict] = []
+    passages: list[dict] = []
 
 
 class ActRequest(BaseModel):
@@ -153,6 +159,33 @@ async def create_player(
         archetype=archetype,
     )
     return result["player_id"]
+
+
+# ---------------------------------------------------------------------------
+# Dry-run comprehend helpers
+# ---------------------------------------------------------------------------
+
+
+def _map_ranges(text: str, roles: list[dict]) -> list[dict]:
+    """Map role fillers to char offsets. First occurrence, left-to-right,
+    resuming after the previous match so repeated substrings map in order."""
+    ranges: list[dict] = []
+    cursor = 0
+    lower = text.lower()
+    for r in roles:
+        filler = (r.get("filler") or "").lower()
+        if not filler:
+            continue
+        idx = lower.find(filler, cursor)
+        if idx < 0:
+            idx = lower.find(filler)  # fall back to anywhere
+            if idx < 0:
+                continue
+        ranges.append(
+            {"start": idx, "end": idx + len(filler), "role": r.get("role", "")}
+        )
+        cursor = idx + len(filler)
+    return ranges
 
 
 # ---------------------------------------------------------------------------
@@ -312,6 +345,9 @@ async def start_opening(
     # -- 7. Register -----------------------------------------------------------
     opening_registry[player_uuid] = turn_router
     opening_repos[player_uuid] = repo
+    opening_comprehension[player_uuid] = comprehension
+    script = OpeningScript(composer, player_uuid)
+    opening_scripts[player_uuid] = script
 
     # -- 7b. Player-as-persona (Component B): make the player a self-agent so it
     # can take its own "look around" turn. Best-effort — never break /opening/start.
@@ -343,6 +379,9 @@ async def start_opening(
     from memento.opening.deep_roads import OPENING_EPIGRAPH
 
     manifest = await repo.room_manifest(LOC_DEEP_ROADS)
+    start_passages = script.start_passages(
+        OPENING_EPIGRAPH, manifest.name, manifest.description
+    )
     return StartOpeningResponse(
         player_id=player_uuid,
         epigraph=OPENING_EPIGRAPH,
@@ -352,6 +391,7 @@ async def start_opening(
         exits=[
             {"direction": e.direction, "target_id": e.target_id} for e in manifest.exits
         ],
+        passages=[p.to_dict() for p in start_passages],
     )
 
 
@@ -392,12 +432,52 @@ async def act_opening(req: ActRequest, request: Request) -> dict:
     except Exception:
         logger.warning("opening persona hook failed (non-fatal)", exc_info=True)
 
+    # Compose Chronicle passages from the turn outcome (spec §6.2-6.3).
+    script = opening_scripts.get(req.player_id)
+    passages: list = []
+    if script is not None:
+        status = outcome.get("status")
+        if status == "clarify" and outcome.get("reason") == "no_match":
+            passages = script.on_miss(req.text)
+        elif status == "clarify":
+            passages = [
+                composer.next(
+                    req.player_id,
+                    "ghost",
+                    req.text,
+                    "you",
+                    margin=str(outcome.get("message") or "nothing binds"),
+                )
+            ]
+        elif status == "narrated":
+            passages = script.on_narrated(
+                str(outcome.get("narration") or ""),
+                activation_id="",
+                cxn_name="LOOK",
+            )
+        elif status == "executed":
+            passages = script.on_executed(
+                str(outcome.get("narration") or "You move."),
+                activation_id="",
+                tx_id="",
+                cxn_name="MOVE",
+                margin_receipt="move · committed",
+            )
+        if outcome.get("won"):
+            passages = list(passages) + script.on_won(
+                str(outcome.get("narration") or "The road goes on, into the dark.")
+            )
+
     # Drop registry entry on win
     if outcome.get("won"):
         opening_registry.pop(req.player_id, None)
         opening_repos.pop(req.player_id, None)
+        # NOTE: composer log + script intentionally survive the win so
+        # GET /opening/chronicle can replay the sealed chapter.
 
-    return dict(outcome)
+    result = dict(outcome)
+    result["passages"] = [p.to_dict() for p in passages]
+    return result
 
 
 @router.post("/opening/look")
@@ -543,3 +623,66 @@ async def room_contents(room_uuid: str, player_id: str) -> dict:
         for e in (manifest.npcs + manifest.items)
     ]
     return {"things": things}
+
+
+class ComprehendRequest(BaseModel):
+    player_id: str = Field(..., min_length=1, max_length=64)
+    text: str = Field(..., min_length=1, max_length=500)
+
+
+@router.post("/opening/comprehend")
+async def comprehend_opening(req: ComprehendRequest) -> dict:
+    """Dry-run comprehension for the writing edge — NO side effects (spec §6.1)."""
+    client = opening_comprehension.get(req.player_id)
+    if client is None:
+        raise HTTPException(status_code=404, detail="Opening session not found.")
+    try:
+        frame = await client.comprehend(req.text, req.player_id)  # type: ignore[attr-defined]
+    except Exception:
+        logger.warning("dry-run comprehend failed (non-fatal)", exc_info=True)
+        return {
+            "matched": False,
+            "cxn_id": "",
+            "predicate": "",
+            "bound_ranges": [],
+            "guards_precheck": [],
+        }
+    roles = [dict(r) for r in (frame.get("roles") or [])]
+    return {
+        "matched": bool(frame.get("matched")),
+        "cxn_id": "",
+        "predicate": str(frame.get("predicate") or ""),
+        "bound_ranges": _map_ranges(req.text, roles),
+        "guards_precheck": [],
+    }
+
+
+class ForgeRequest(BaseModel):
+    player_id: str = Field(..., min_length=1, max_length=64)
+    form: str = Field(..., min_length=1, max_length=40)
+    deed: str = Field(..., min_length=1, max_length=20)
+
+
+@router.post("/opening/forge")
+async def forge_opening(req: ForgeRequest) -> dict:
+    """Forge the player's own construction (spec §6.4, beats 4-5)."""
+    script = opening_scripts.get(req.player_id)
+    if script is None:
+        raise HTTPException(status_code=404, detail="Opening session not found.")
+    if not script.forge_pending():
+        raise HTTPException(status_code=409, detail="No word is being forged.")
+    author = opening_comprehension.get(req.player_id)
+    if author is None or not hasattr(author, "author_grammar"):
+        raise HTTPException(status_code=503, detail="The forge is cold.")
+    try:
+        result = await forge_word(author, req.player_id, req.form, req.deed)
+    except ForgeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    passages = script.on_forged(result["word"], result["taught_by"])
+    return {**result, "passages": [p.to_dict() for p in passages]}
+
+
+@router.get("/opening/chronicle/{player_id}")
+async def chronicle_opening(player_id: str) -> dict:
+    """Replay the full passage log (spec §6.5). Survives the win."""
+    return {"passages": [p.to_dict() for p in composer.log(player_id)]}
