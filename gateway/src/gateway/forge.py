@@ -19,6 +19,9 @@ RESERVED_FIRST_WORDS = frozenset({"look"})
 DEEDS = frozenset({"move"})
 MAX_FORM_LEN = 40
 
+DIRECTIONS = ("on", "down", "up", "north", "south", "east", "west")
+DIRECTION_LEXICON = [{"surface": d, "category": "noun-cxn"} for d in DIRECTIONS]
+
 
 class ForgeError(ValueError):
     """Player-safe validation failure (message shown in character)."""
@@ -42,7 +45,7 @@ def compile_move_construction(player_id: str, form_phrase: str) -> dict:
         "predicate": "move",
         "lemmas": [first],
         "roles": ["agent", "location"],
-        "lexicon": [],
+        "lexicon": list(DIRECTION_LEXICON),
         "form": [{"role": "verb"}, {"role": "location", "connective": " "}],
     }
 
@@ -63,12 +66,21 @@ async def forge_word(
     for attempt in (1, 2):
         try:
             await author_client.author_grammar([construction], profile=player_id)
+            if hasattr(author_client, "comprehend"):
+                frame = await author_client.comprehend(f"{first} on", player_id)
+                if not frame.get("matched"):
+                    raise ForgeError(
+                        "The road doesn't know that word as a deed. "
+                        "Say it plainer — another word."
+                    )
             return ForgeResult(
                 cxn_id=construction["construct_id"],
                 word=phrase,
                 taught_by="the adventurer",
                 fallback=False,
             )
+        except ForgeError:
+            raise
         except Exception:
             logger.warning(
                 "forge author attempt %d failed for %s",

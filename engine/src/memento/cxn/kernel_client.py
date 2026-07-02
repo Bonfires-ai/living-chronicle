@@ -38,8 +38,8 @@ LOOK_CONSTRUCTION: dict[str, Any] = {
     "construct_id": "mm.look.v1",
     "name": "LOOK",
     "predicate": "look",
-    "lemmas": ["look"],
-    "roles": [],
+    "lemmas": ["look", "examine"],
+    "roles": ["agent"],
     "lexicon": [],
     "form": [{"role": "verb"}],
 }
