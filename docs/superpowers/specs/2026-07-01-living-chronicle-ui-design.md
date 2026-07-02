@@ -14,6 +14,9 @@
 - Receipt passages carry empty `activation_id`/`tx_id` and coarse cxn names — `TurnOutcome` does not surface them; threading real ids through is a follow-up.
 - Non-`no_match` clarify turns bypass OpeningScript, so they don't count toward the chapter seal's turn total.
 - The built `chronicle.html`/`chronicle.js` was verified by build + unit/e2e suites; a live-gateway browser smoke is pending (dev env lacked `matrix_nio` and the editable install points at the main checkout).
+- WS persona passages sort after ALL server passages (client-seq offset scheme), so late persona beats render at the manuscript's end rather than near their triggering turn — acceptable for the short opening, interleaving scheme is a follow-up.
+- The client does not yet reconnect the WS after a drop (single replay only) and does not persist player_id across refresh — refresh starts a new session; `GET /chronicle` resume is server-ready but client-unwired.
+- Figure revisions are tracked in the store (D2 plumbing) but layout still prints every figure passage; in-place re-inking is a follow-up.
 
 ---
 
