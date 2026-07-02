@@ -54,6 +54,9 @@ export function reduce(state: ChronicleState, action: ChronicleAction): Chronicl
     }
     if (p.kind === "seal") sealed = true;
     if (p.kind === "forge_prompt") forgePending = true;
+    // COUPLED CONTRACT: gateway/src/gateway/opening_script.py's on_forged()
+    // margin f-string must keep the "◈ word forged" prefix — this is how
+    // the client detects the forge resolved and clears forgePending.
     if (p.margin?.startsWith("◈ word forged")) forgePending = false;
   }
   return { passages, figures, lexicon: state.lexicon, sealed, forgePending };

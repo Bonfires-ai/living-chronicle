@@ -36,6 +36,7 @@ export class WritingEdge {
   onChange(cb: () => void): void { this._cb = cb; }
 
   setMode(mode: EdgeState["mode"]): void {
+    if (this._cancel) { this._cancel(); this._cancel = null; }
     this._state.mode = mode;
     this._state.text = "";
     this._state.annotation = null;
@@ -90,6 +91,7 @@ export class WritingEdge {
       this.setMode("write");
       return { action: "forge", form, deed: "move" };
     }
+    if (this._cancel) { this._cancel(); this._cancel = null; }
     this._state.text = "";
     this._state.annotation = null;
     this._notify();

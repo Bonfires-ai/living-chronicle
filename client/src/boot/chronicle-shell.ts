@@ -137,7 +137,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
   input.addEventListener("input", () => edge.onInput(input.value));
   document.addEventListener("keydown", (ev) => {
-    if (ev.key === "`" || ev.key === "~") { lens = !lens; render(); return; }
+    if (ev.key === "`" || ev.key === "~") {
+      ev.preventDefault();
+      lens = !lens;
+      render();
+      return;
+    }
     if (ev.key === "Enter") {
       const r = edge.submit();
       input.value = "";
@@ -146,7 +151,7 @@ document.addEventListener("DOMContentLoaded", () => {
       render();
       return;
     }
-    input.focus();
+    if (!ev.ctrlKey && !ev.metaKey && !ev.altKey) input.focus();
   });
   window.addEventListener("wheel", (ev) => {
     if (ev.deltaY < 0) pinToBottom = false;

@@ -2417,6 +2417,10 @@ class WritingEdge {
     this._cb = cb;
   }
   setMode(mode) {
+    if (this._cancel) {
+      this._cancel();
+      this._cancel = null;
+    }
     this._state.mode = mode;
     this._state.text = "";
     this._state.annotation = null;
@@ -2463,6 +2467,10 @@ class WritingEdge {
       const form = this._state.forgeForm;
       this.setMode("write");
       return { action: "forge", form, deed: "move" };
+    }
+    if (this._cancel) {
+      this._cancel();
+      this._cancel = null;
     }
     this._state.text = "";
     this._state.annotation = null;
@@ -2646,6 +2654,7 @@ document.addEventListener("DOMContentLoaded", () => {
   input.addEventListener("input", () => edge.onInput(input.value));
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "`" || ev.key === "~") {
+      ev.preventDefault();
       lens = !lens;
       render();
       return;
@@ -2660,7 +2669,8 @@ document.addEventListener("DOMContentLoaded", () => {
       render();
       return;
     }
-    input.focus();
+    if (!ev.ctrlKey && !ev.metaKey && !ev.altKey)
+      input.focus();
   });
   window.addEventListener("wheel", (ev) => {
     if (ev.deltaY < 0)
