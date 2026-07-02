@@ -1,9 +1,19 @@
 # The Living Chronicle — from-scratch UI for the agentic substrate
 
 **Date:** 2026-07-01
-**Status:** Draft for review
+**Status:** Implemented (v1) — branch `chronicle/living-manuscript`, 2026-07-01; see Deviations below
 **Scope:** v1 = the opening arc rebuilt as a Chronicle, with one construction-forging beat
 **Repos touched:** `memento-mori` (client, gateway, engine glue); reads-only against `memory_kernel` capabilities that already exist
+
+## Deviations (v1 as built)
+
+- `POST /opening/comprehend` ships `guards_precheck: []` — the field is contract-shaped but guard computation is deferred (spec §6.1 promised content). Bind underlines + matched state work.
+- WS persona passages take client-local seq (server seq + 10000 + counter) and are NOT in the server replay log — `GET /opening/chronicle` replays only server-composed passages.
+- V1 dissolve / V2 migrate interpolators are shipped and tested (`client/src/chronicle/effects.ts`) but not yet wired into the shell's render loop — polish follow-up.
+- V4 woodcut text-wrap deferred; figures render full-body-width as pre blocks (FigureBlock contract in place).
+- Receipt passages carry empty `activation_id`/`tx_id` and coarse cxn names — `TurnOutcome` does not surface them; threading real ids through is a follow-up.
+- Non-`no_match` clarify turns bypass OpeningScript, so they don't count toward the chapter seal's turn total.
+- The built `chronicle.html`/`chronicle.js` was verified by build + unit/e2e suites; a live-gateway browser smoke is pending (dev env lacked `matrix_nio` and the editable install points at the main checkout).
 
 ---
 
