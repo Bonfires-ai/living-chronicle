@@ -33,6 +33,14 @@ from memento.cxn.types import ComprehendError, ComprehendedFrame, FrameRole
 
 logger = logging.getLogger(__name__)
 
+# Kernel calls are slow on cold FCG stores: author-grammar triggers a real
+# grammar-image build (tens of seconds), comprehend a grammar load. httpx's
+# 5s default silently aborts while the kernel finishes and stores anyway —
+# measured live 2026-07-02. Applied only to the ad-hoc client path; an
+# injected client keeps its own configuration.
+AUTHOR_TIMEOUT = httpx.Timeout(120.0, connect=10.0)
+COMPREHEND_TIMEOUT = httpx.Timeout(30.0, connect=10.0)
+
 # The Phase-0-proven verb-only LOOK construction (dodges the FCG closure-balloon).
 LOOK_CONSTRUCTION: dict[str, Any] = {
     "construct_id": "mm.look.v1",
@@ -155,7 +163,7 @@ class HttpComprehensionClient:
             if self._client is not None:
                 response = await self._client.post(url, json=body, headers=headers)
             else:
-                async with httpx.AsyncClient() as http:
+                async with httpx.AsyncClient(timeout=COMPREHEND_TIMEOUT) as http:
                     response = await http.post(url, json=body, headers=headers)
         except (httpx.TimeoutException, httpx.NetworkError) as exc:
             raise ComprehendError(f"kernel/comprehend network error: {exc}") from exc
@@ -196,7 +204,7 @@ class HttpComprehensionClient:
             if self._client is not None:
                 response = await self._client.post(url, json=body, headers=headers)
             else:
-                async with httpx.AsyncClient() as http:
+                async with httpx.AsyncClient(timeout=AUTHOR_TIMEOUT) as http:
                     response = await http.post(url, json=body, headers=headers)
         except (httpx.TimeoutException, httpx.NetworkError) as exc:
             raise ComprehendError(
