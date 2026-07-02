@@ -68,6 +68,14 @@ def test_six_beat_arc(client):
     assert r_win["passages"][-1]["kind"] == "seal"
     assert "1 word forged" in r_win["passages"][-1]["body"]
 
+    # P2: the closing line must not be printed twice (once as the executed
+    # receipt body, once as on_won's prose).
+    win_bodies = [p["body"] for p in r_win["passages"]]
+    occurrences = sum(
+        body.count("The road goes on, into the dark.") for body in win_bodies
+    )
+    assert occurrences == 1
+
     # Replay reconstructs everything, seq-strict
     replay = client.get(f"/api/opening/chronicle/{pid}").json()["passages"]
     seqs = [p["seq"] for p in replay]

@@ -174,7 +174,12 @@ class OpeningScript:
 
     def on_won(self, narration: str) -> list[Passage]:
         n = self._c.next
-        out = [n(self._pid, "prose", narration, "director")]
+        # When narration is empty, the receipt passage (on_executed/on_narrated)
+        # already carries the closing line — emit only the seal so it isn't
+        # printed twice (spec P2).
+        out: list[Passage] = []
+        if narration:
+            out.append(n(self._pid, "prose", narration, "director"))
         out.append(
             n(
                 self._pid,

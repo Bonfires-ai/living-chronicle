@@ -59,16 +59,19 @@ def _make_fake_comprehension() -> object:
 
 def _make_fake_memory() -> object:
     from memento.memory.null_client import NullMemoryClient
+
     return NullMemoryClient()
 
 
 def _make_fake_mirror() -> object:
     from memento.state.chain_mirror import NoopChainMirror
+
     return NoopChainMirror()
 
 
 def _make_fake_projection() -> object:
     from memento.state.kg_projection import KgProjectionFake
+
     return KgProjectionFake()
 
 
@@ -101,6 +104,7 @@ def _patch_opening_hooks(monkeypatch: pytest.MonkeyPatch) -> None:
 def _clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
     """Ensure opening_registry is empty before each test."""
     import gateway.routes.opening as opening_mod
+
     monkeypatch.setattr(opening_mod, "opening_registry", {})
 
 
@@ -108,6 +112,7 @@ def _clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
 def app_transport():
     """Return an ASGITransport wired to the gateway app."""
     from gateway.app import app
+
     return httpx.ASGITransport(app=app)
 
 
@@ -149,6 +154,7 @@ async def test_start_returns_player_id_and_room(app_transport):
 
     # Registry should hold the router for the returned player_id
     import gateway.routes.opening as opening_mod
+
     assert player_id in opening_mod.opening_registry
 
 
@@ -245,6 +251,7 @@ async def test_act_winning_move_drops_registry(app_transport):
 
         # Registry entry must be gone
         import gateway.routes.opening as opening_mod
+
         assert player_id not in opening_mod.opening_registry
 
         # Subsequent /act → 404 (same client, still open)
@@ -268,3 +275,67 @@ async def test_act_unknown_player_returns_404(app_transport):
             json={"player_id": "does-not-exist", "text": "go on"},
         )
     assert resp.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# P6 — LOOK player-profile authoring must run regardless of cxn_repo, gated
+# only on the KERNEL_BASE_URL/GM_INTERNAL_TOKEN env pair.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_look_authoring_runs_without_cxn_repo_when_env_set(
+    app_transport, monkeypatch
+):
+    import gateway.routes.opening as opening_mod
+
+    calls: list[tuple[str, str]] = []
+
+    async def fake_author_look(bonfire_id: str, player_uuid: str) -> None:
+        calls.append((bonfire_id, player_uuid))
+
+    monkeypatch.setattr(opening_mod, "_author_look_for_player", fake_author_look)
+    monkeypatch.setenv("KERNEL_BASE_URL", "http://kernel.test")
+    monkeypatch.setenv("GM_INTERNAL_TOKEN", "test-token")
+
+    # app_transport never runs lifespan (see fixture), so app.state.cxn_repo
+    # is unset — this is the "no persona runtime" case P6 targets.
+    async with make_client(app_transport) as c:
+        resp = await c.post(
+            "/api/opening/start",
+            json={
+                "player_name": "Tester",
+                "wallet_address": "0xabcdef1234567890abcdef1234567890abcdef12",
+                "archetype": "",
+            },
+        )
+    assert resp.status_code == 200, resp.text
+    player_id = resp.json()["player_id"]
+    assert len(calls) == 1
+    assert calls[0][1] == player_id
+
+
+@pytest.mark.asyncio
+async def test_look_authoring_skipped_without_kernel_env(app_transport, monkeypatch):
+    import gateway.routes.opening as opening_mod
+
+    calls: list[tuple[str, str]] = []
+
+    async def fake_author_look(bonfire_id: str, player_uuid: str) -> None:
+        calls.append((bonfire_id, player_uuid))
+
+    monkeypatch.setattr(opening_mod, "_author_look_for_player", fake_author_look)
+    monkeypatch.delenv("KERNEL_BASE_URL", raising=False)
+    monkeypatch.delenv("GM_INTERNAL_TOKEN", raising=False)
+
+    async with make_client(app_transport) as c:
+        resp = await c.post(
+            "/api/opening/start",
+            json={
+                "player_name": "Tester",
+                "wallet_address": "0xabcdef1234567890abcdef1234567890abcdef12",
+                "archetype": "",
+            },
+        )
+    assert resp.status_code == 200, resp.text
+    assert calls == []

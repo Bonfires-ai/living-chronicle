@@ -72,3 +72,13 @@ def test_on_won_emits_prose_then_seal_with_stats():
 
 def test_lesson_figure_body_is_the_authored_diagram():
     assert "attack" in LESSON_FIG_BODY and "bow" in LESSON_FIG_BODY
+
+
+def test_on_won_empty_narration_seals_only():
+    s = make()
+    s.start_passages("e", "l", "d")
+    s.on_miss("go on")
+    s.on_forged("press on", ADVENTURER)
+    ps = s.on_won("")
+    assert len(ps) == 1
+    assert ps[0].kind == "seal"

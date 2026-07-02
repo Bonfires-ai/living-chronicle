@@ -381,26 +381,29 @@ async def start_opening(
     script = OpeningScript(composer, player_uuid)
     opening_scripts[player_uuid] = script
 
+    # -- 7a. LOOK authoring (P6): must run regardless of cxn_repo so a real
+    # kernel with no persona runtime still binds LOOK under the player's
+    # comprehend profile. Gated only on the kernel env pair; best-effort —
+    # never break /opening/start. Runs BEFORE the persona block below so
+    # that when persona IS present, its scene-open beat also sees the
+    # grammar (same ordering rationale as the old B-grammar-before-B2 step).
+    state = request.app.state
+    if os.environ.get("KERNEL_BASE_URL") and os.environ.get("GM_INTERNAL_TOKEN"):
+        try:
+            await _author_look_for_player(
+                getattr(state, "bonfire_id", BONFIRE_ID), player_uuid
+            )
+        except Exception:
+            logger.warning("opening LOOK authoring failed (non-fatal)", exc_info=True)
+
     # -- 7b. Player-as-persona (Component B): make the player a self-agent so it
     # can take its own "look around" turn. Best-effort — never break /opening/start.
-    state = request.app.state
     cxn_repo = getattr(state, "cxn_repo", None)
     if cxn_repo is not None:
         try:
             await _seed_player_into_cxn_repo(
                 cxn_repo, player_uuid, req.player_name
             )  # B1
-            # B-grammar BEFORE B2: author LOOK under the player's comprehend
-            # profile *before* the scene opens, so the agent-runtime's first
-            # comprehend for this profile (the scene-open beat) already sees the
-            # grammar — otherwise the first (pre-authoring) comprehend can seed
-            # stale per-actor comprehend state and the look turn misses LOOK.
-            if os.environ.get("KERNEL_BASE_URL") and os.environ.get(
-                "GM_INTERNAL_TOKEN"
-            ):
-                await _author_look_for_player(
-                    getattr(state, "bonfire_id", BONFIRE_ID), player_uuid
-                )  # B-grammar
             await _open_player_scene(state, player_uuid, req.player_name)  # B2
         except Exception:
             logger.warning(
@@ -496,9 +499,15 @@ async def act_opening(req: ActRequest, request: Request) -> dict:
                 margin_receipt="move · committed",
             )
         if outcome.get("won"):
-            passages = list(passages) + script.on_won(
-                str(outcome.get("narration") or "The road goes on, into the dark.")
-            )
+            if status == "executed":
+                # The receipt passage above already carries the narration
+                # (on_executed) — pass empty so on_won seals without
+                # reprinting it (spec P2).
+                passages = list(passages) + script.on_won("")
+            else:
+                passages = list(passages) + script.on_won(
+                    str(outcome.get("narration") or "The road goes on, into the dark.")
+                )
 
     # Drop registry entry on win
     if outcome.get("won"):
