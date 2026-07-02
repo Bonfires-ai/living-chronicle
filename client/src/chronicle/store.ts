@@ -10,7 +10,7 @@ export interface ChronicleState {
 
 export type ChronicleAction =
   | { type: "passages"; passages: Passage[] }
-  | { type: "lexicon_add"; word: string; taughtBy?: string }
+  | { type: "lexicon_add"; word: string; taughtBy?: string; isNew?: boolean }
   | { type: "lexicon_bump"; word: string };
 
 export function initialState(): ChronicleState {
@@ -24,7 +24,7 @@ export function reduce(state: ChronicleState, action: ChronicleAction): Chronicl
       ...state,
       lexicon: [
         ...state.lexicon.map((w) => ({ ...w, isNew: false })),
-        { word: action.word, grade: 1 as const, taughtBy: action.taughtBy, isNew: true },
+        { word: action.word, grade: 1 as const, taughtBy: action.taughtBy, isNew: action.isNew ?? true },
       ],
     };
   }

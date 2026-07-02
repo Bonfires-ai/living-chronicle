@@ -37,10 +37,28 @@ export function marginVisible(marginText: string, lens: boolean): boolean {
   return !marginText.includes("·");
 }
 
+/** Truncate `text` (appending "…") so it measures <= maxWidth. Returns `text`
+ * unchanged if it already fits. Guards the 140px margin gutter (spec P1) from
+ * overflowing into the body column. */
+export function fitMargin(
+  text: string, maxWidth: number, measure: (s: string) => number,
+): string {
+  if (measure(text) <= maxWidth) return text;
+  if (measure("…") > maxWidth) return "…";
+  let lo = 0;
+  let hi = text.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (measure(text.slice(0, mid) + "…") <= maxWidth) lo = mid;
+    else hi = mid - 1;
+  }
+  return text.slice(0, lo) + "…";
+}
+
 export function drawChronicle(
   ctx: CanvasRenderingContext2D,
   layout: ChronicleLayout,
-  opts: { font: string; scrollY: number; lens: boolean; height: number },
+  opts: { font: string; scrollY: number; lens: boolean; height: number; marginWidth: number },
 ): void {
   ctx.fillStyle = PALETTE.bg;
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
@@ -60,7 +78,8 @@ export function drawChronicle(
   for (const m of layout.margins) {
     if (m.y < top || m.y > bottom) continue;
     if (!marginVisible(m.text, opts.lens)) continue;
-    ctx.fillText(m.text, 8, m.y - opts.scrollY);
+    const text = fitMargin(m.text, opts.marginWidth - 12, (s) => ctx.measureText(s).width);
+    ctx.fillText(text, 8, m.y - opts.scrollY);
   }
 }
 

@@ -10,7 +10,7 @@ function reduce(state, action) {
       ...state,
       lexicon: [
         ...state.lexicon.map((w) => ({ ...w, isNew: false })),
-        { word: action.word, grade: 1, taughtBy: action.taughtBy, isNew: true }
+        { word: action.word, grade: 1, taughtBy: action.taughtBy, isNew: action.isNew ?? true }
       ]
     };
   }
@@ -2353,6 +2353,22 @@ function marginVisible(marginText, lens) {
     return true;
   return !marginText.includes("·");
 }
+function fitMargin(text, maxWidth, measure) {
+  if (measure(text) <= maxWidth)
+    return text;
+  if (measure("…") > maxWidth)
+    return "…";
+  let lo = 0;
+  let hi = text.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (measure(text.slice(0, mid) + "…") <= maxWidth)
+      lo = mid;
+    else
+      hi = mid - 1;
+  }
+  return text.slice(0, lo) + "…";
+}
 function drawChronicle(ctx, layout, opts) {
   ctx.fillStyle = PALETTE.bg;
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
@@ -2375,7 +2391,8 @@ function drawChronicle(ctx, layout, opts) {
       continue;
     if (!marginVisible(m.text, opts.lens))
       continue;
-    ctx.fillText(m.text, 8, m.y - opts.scrollY);
+    const text = fitMargin(m.text, opts.marginWidth - 12, (s) => ctx.measureText(s).width);
+    ctx.fillText(text, 8, m.y - opts.scrollY);
   }
 }
 function drawLexicon(ctx, words, opts) {
@@ -2563,6 +2580,7 @@ document.addEventListener("DOMContentLoaded", () => {
   let lens = false;
   let scrollY = 0;
   let pinToBottom = true;
+  let lastMaxScroll = 0;
   let playerId = "";
   let serverMaxSeq = 0;
   let clientSeqCounter = 0;
@@ -2594,9 +2612,10 @@ document.addEventListener("DOMContentLoaded", () => {
       font: FONT,
       lineHeight: LINE_HEIGHT
     });
+    lastMaxScroll = Math.max(0, layout.height - bodyHeight);
     if (pinToBottom)
-      scrollY = Math.max(0, layout.height - bodyHeight);
-    drawChronicle(ctx, layout, { font: FONT, scrollY, lens, height: bodyHeight });
+      scrollY = lastMaxScroll;
+    drawChronicle(ctx, layout, { font: FONT, scrollY, lens, height: bodyHeight, marginWidth: MARGIN_WIDTH });
     const es = edge.state();
     ctx.fillStyle = "#12101e";
     ctx.fillRect(0, bodyHeight, canvas.width, edgeHeight);
@@ -2642,7 +2661,29 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   async function forge(form, deed) {
     try {
-      const r = await apiPost("/api/opening/forge", { player_id: playerId, form, deed });
+      const res = await fetch(`${GATEWAY_URL}/api/opening/forge`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ player_id: playerId, form, deed })
+      });
+      if (!res.ok) {
+        let detail = "";
+        try {
+          detail = (await res.json()).detail ?? "";
+        } catch {}
+        if (detail) {
+          state = reduce(state, {
+            type: "passages",
+            passages: [
+              { kind: "speech", body: detail, author: "the adventurer", seq: nextClientSeq() }
+            ]
+          });
+        }
+        edge.setMode("forge_form");
+        render();
+        return;
+      }
+      const r = await res.json();
       dispatchPassages(r.passages ?? []);
       state = reduce(state, { type: "lexicon_add", word: r.word, taughtBy: r.taught_by });
       render();
@@ -2673,9 +2714,8 @@ document.addEventListener("DOMContentLoaded", () => {
       input.focus();
   });
   window.addEventListener("wheel", (ev) => {
-    if (ev.deltaY < 0)
-      pinToBottom = false;
-    scrollY = Math.max(0, scrollY + ev.deltaY);
+    scrollY = Math.min(lastMaxScroll, Math.max(0, scrollY + ev.deltaY));
+    pinToBottom = scrollY >= lastMaxScroll - 1;
     render();
   });
   async function boot() {
@@ -2683,7 +2723,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const s = await apiPost("/api/opening/start", { player_name: "wanderer", wallet_address: "0x" + "0".repeat(40) });
     playerId = s.player_id;
     dispatchPassages(s.passages ?? []);
-    state = reduce(state, { type: "lexicon_add", word: "look" });
+    state = reduce(state, { type: "lexicon_add", word: "look", isNew: false });
     render();
     try {
       const ws = new WebSocket(`${WS_URL}/${playerId}`);

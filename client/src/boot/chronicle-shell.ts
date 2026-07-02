@@ -7,7 +7,7 @@ import { layoutChronicle } from "../chronicle/layout";
 import { drawChronicle, drawLexicon, PALETTE } from "../chronicle/render";
 import { WritingEdge } from "../chronicle/writing-edge";
 import { wsToActions } from "../chronicle/ws-to-passage";
-import { WS_URL } from "../state/session";
+import { GATEWAY_URL, WS_URL } from "../state/session";
 import { apiPost } from "../state/api";
 
 const FONT = '13px "Courier New", monospace';
@@ -29,6 +29,7 @@ document.addEventListener("DOMContentLoaded", () => {
   let lens = false;
   let scrollY = 0;
   let pinToBottom = true;
+  let lastMaxScroll = 0;
   let playerId = "";
   let serverMaxSeq = 0;
   let clientSeqCounter = 0;
@@ -63,8 +64,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const layout = layoutChronicle(state.passages, {
       width: canvas.width, marginWidth: MARGIN_WIDTH, font: FONT, lineHeight: LINE_HEIGHT,
     });
-    if (pinToBottom) scrollY = Math.max(0, layout.height - bodyHeight);
-    drawChronicle(ctx, layout, { font: FONT, scrollY, lens, height: bodyHeight });
+    lastMaxScroll = Math.max(0, layout.height - bodyHeight);
+    if (pinToBottom) scrollY = lastMaxScroll;
+    drawChronicle(ctx, layout, { font: FONT, scrollY, lens, height: bodyHeight, marginWidth: MARGIN_WIDTH });
 
     // writing edge chrome
     const es = edge.state();
@@ -123,9 +125,31 @@ document.addEventListener("DOMContentLoaded", () => {
 
   async function forge(form: string, deed: "move"): Promise<void> {
     try {
-      const r = await apiPost<{ passages: Passage[]; word: string; taught_by: string }>(
-        "/api/opening/forge", { player_id: playerId, form, deed },
-      );
+      const res = await fetch(`${GATEWAY_URL}/api/opening/forge`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ player_id: playerId, form, deed }),
+      });
+      if (!res.ok) {
+        // Surface the adventurer's in-character rejection (spec §7) instead of
+        // silently dropping the 400 detail.
+        let detail = "";
+        try {
+          detail = ((await res.json()) as { detail?: string }).detail ?? "";
+        } catch { /* non-JSON error body */ }
+        if (detail) {
+          state = reduce(state, {
+            type: "passages",
+            passages: [
+              { kind: "speech", body: detail, author: "the adventurer", seq: nextClientSeq() },
+            ],
+          });
+        }
+        edge.setMode("forge_form"); // in-character re-ask (spec §7)
+        render();
+        return;
+      }
+      const r = (await res.json()) as { passages: Passage[]; word: string; taught_by: string };
       dispatchPassages(r.passages ?? []);
       state = reduce(state, { type: "lexicon_add", word: r.word, taughtBy: r.taught_by });
       render();
@@ -154,8 +178,8 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!ev.ctrlKey && !ev.metaKey && !ev.altKey) input.focus();
   });
   window.addEventListener("wheel", (ev) => {
-    if (ev.deltaY < 0) pinToBottom = false;
-    scrollY = Math.max(0, scrollY + ev.deltaY);
+    scrollY = Math.min(lastMaxScroll, Math.max(0, scrollY + ev.deltaY));
+    pinToBottom = scrollY >= lastMaxScroll - 1;
     render();
   });
 
@@ -167,7 +191,7 @@ document.addEventListener("DOMContentLoaded", () => {
     );
     playerId = s.player_id;
     dispatchPassages(s.passages ?? []);
-    state = reduce(state, { type: "lexicon_add", word: "look" });
+    state = reduce(state, { type: "lexicon_add", word: "look", isNew: false });
     render();
 
     // WS persona beats → same reducer

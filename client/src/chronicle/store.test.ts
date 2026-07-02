@@ -52,4 +52,10 @@ describe("chronicle reducer", () => {
     s = reduce(s, { type: "lexicon_add", word: "press on", taughtBy: "the adventurer" });
     expect(s.lexicon[1]).toMatchObject({ word: "press on", grade: 1, isNew: true });
   });
+
+  test("lexicon add with isNew:false is not marked forged", () => {
+    let s = initialState();
+    s = reduce(s, { type: "lexicon_add", word: "look", isNew: false });
+    expect(s.lexicon[0]).toMatchObject({ word: "look", isNew: false });
+  });
 });
