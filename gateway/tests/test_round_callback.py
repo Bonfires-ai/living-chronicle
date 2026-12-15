@@ -2,13 +2,13 @@
 
 import asyncio
 import pytest
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call
 
 from memento.round_manager import PlayerAction
 
 
 @pytest.mark.asyncio
-async def test_send_batch_to_matrix():
+async def test_sends_each_action_to_matrix():
     from gateway.round_callback import make_round_callback
 
     mock_bridge = MagicMock()
@@ -32,16 +32,14 @@ async def test_send_batch_to_matrix():
 
     await callback("The Threshold", actions)
 
-    mock_bridge.client.room_send.assert_called_once()
-    call_args = mock_bridge.client.room_send.call_args
-    assert call_args[0][0] == "!room123"
-    content = call_args[0][2]
-    assert content["com.bonfires.rpg"]["type"] == "player-action-batch"
-    assert content["com.bonfires.rpg"]["batch"] is True
-    assert len(content["com.bonfires.rpg"]["actions"]) == 2
-
-    # send_action called once per player action
-    assert mock_bridge.send_action.call_count == 2
+    # One readable message per player, in order; agents respond to these directly
+    assert mock_bridge.send_action.await_args_list == [
+        call("!room123", "p1", "attack goblin"),
+        call("!room123", "p2", "search room"),
+    ]
+    mock_bridge.ensure_npcs_in_room.assert_awaited_once_with("!room123")
+    # No batch metadata message since the agent-driven game loop
+    mock_bridge.client.room_send.assert_not_called()
 
 
 @pytest.mark.asyncio

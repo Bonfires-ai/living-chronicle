@@ -9,7 +9,8 @@ description = "CrewAI-powered RPG engine for Memento Mori"
 requires-python = ">=3.10"
 dependencies = [
     "crewai[tools]>=0.100,<1.0",
-    "bonfires>=0.4.0,<1.0",
+    # bonfires and trimtab are not on PyPI: install them from their public repos, pinned.
+    "bonfires @ git+https://github.com/NERDDAO/bonfires-sdk@f80eb22880fa665f69595d93d48d19fa89c00c23",
     "pydantic>=2.0,<3.0",
     "pyyaml>=6.0,<7.0",
     "web3>=6.0.0,<8.0",
@@ -17,7 +18,7 @@ dependencies = [
     "Pillow>=10.0",
     "numpy>=1.24",
     "tracery>=0.1.1",
-    "trimtab>=0.1.0",
+    "trimtab @ git+https://github.com/NERDDAO/trimtab@v0.6.1",
 ]
 
 [project.optional-dependencies]

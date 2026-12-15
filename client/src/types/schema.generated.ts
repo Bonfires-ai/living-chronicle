@@ -137,6 +137,7 @@ export interface StateUpdate {
   status?: string | null;
   cause?: string | null;
   subsystem_warnings?: string[];
+  warning_details?: Record<string, any> | null;
 }
 
 export const SCHEMA_VERSION = 1;
